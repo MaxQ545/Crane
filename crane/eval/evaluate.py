@@ -109,3 +109,5 @@ def evaluate_on_real_data(
         dataset = SketchDataset(task_path, task_type, cfg.data_device, lazy=True)
         preds, targets, activated_memory_dim_list = eval_one_task(
             model, dataset, cfg.mini_batch_size, cfg.micro_batch_size)
+        task_names = [f"task_{i}" for i in range(len(preds))]
+        metric_logger.log_final(dataset.name, task_names, preds, targets, activated_memory_dim_list)

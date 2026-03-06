@@ -19,7 +19,7 @@ generator:
   num_train_tasks: 50
   num_val_tasks: 50
   item_lower: 20
-  item_upper: 60000
+  item_upper: 600000
   generate_ratio: 0.2
   ave_frequency: 5
   zipf_param_lower: 0.3
@@ -50,6 +50,11 @@ eval:
   micro_batch_size: 4
   data_device: cpu
   model_device: cuda
+finetune:
+  strict: true
+  freeze_embedding_nets: false
+  finetune_lr: null
+  dataset_path: "../Datasets/ForCrane/Lkml"
 output:
   log_dir: "logs"
   source_code_dir: "./crane"

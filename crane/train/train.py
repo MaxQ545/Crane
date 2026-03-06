@@ -24,11 +24,23 @@ def build_scheduler(scheduler, cfg, optimizer):
         raise ValueError(f"Unknown scheduler {scheduler}")
 
 
-def build_optimizer(optimizer, lr, model):
+def build_optimizer(optimizer, lr, model, finetune_lr=None):
+    if finetune_lr is not None and hasattr(model, 'embedding_nets'):
+        embedding_params = set(id(p) for p in model.embedding_nets.parameters())
+        param_groups = [
+            {"params": [p for p in model.embedding_nets.parameters() if p.requires_grad], "lr": finetune_lr},
+            {"params": [p for n, p in model.named_parameters() if id(p) not in embedding_params and p.requires_grad], "lr": lr},
+        ]
+        # Remove empty groups
+        param_groups = [g for g in param_groups if len(g["params"]) > 0]
+        logger.info(f"Using differential learning rates: embedding_nets lr={finetune_lr}, others lr={lr}")
+    else:
+        param_groups = model.parameters()
+
     if optimizer == "AdamW":
-        return torch.optim.AdamW(model.parameters(), lr=lr)
+        return torch.optim.AdamW(param_groups, lr=lr)
     elif optimizer == "Adam":
-        return torch.optim.Adam(model.parameters(), lr=lr)
+        return torch.optim.Adam(param_groups, lr=lr)
     else:
         raise ValueError(f"Unknown optimizer: {optimizer}")
 
@@ -146,11 +158,13 @@ def train(
         loss_fn,
         metric_logger,
         checkpoint_dir,
+        finetune_lr=None,
 ):
     optimizer = build_optimizer(
         optimizer=cfg.optimizer,
         lr=cfg.lr,
         model=model,
+        finetune_lr=finetune_lr,
     )
     scheduler = build_scheduler(
         scheduler=cfg.scheduler,

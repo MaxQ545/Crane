@@ -22,7 +22,7 @@ def main(cfg: DictConfig):
     setup_logger(
         os.path.join(log_dir, "output.log")
     )
-    metric_logger = MetricLogger(log_dir, source_code_dir=cfg.output.source_code_dir)
+    metric_logger = MetricLogger(log_dir, source_code_dir=cfg.output.source_code_dir, task_type=cfg.task_type)
     load_model_path = cfg.load_model_path
     model.load_state_dict(torch.load(load_model_path, map_location=cfg.eval.model_device))
     evaluate_on_real_data(

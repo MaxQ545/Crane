@@ -50,6 +50,11 @@ eval:
   micro_batch_size: 4
   data_device: cpu
   model_device: cuda
+finetune:
+  strict: true
+  freeze_embedding_nets: false
+  finetune_lr: null
+  dataset_path: "../Datasets/ForCrane/Lkml"
 output:
   log_dir: "logs"
   source_code_dir: "./crane"
