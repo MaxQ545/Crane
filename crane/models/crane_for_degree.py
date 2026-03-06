@@ -17,7 +17,7 @@ class CraneForDegree(nn.Module):
         super(CraneForDegree, self).__init__()
         self.memory_layer = memory_layer
         self.carry_threshold = carry_threshold
-        self.activated_memory_dim = None
+        self.activated_memory_dim = 0
 
         self.embedding_nets = nn.ModuleList()
         for _ in range(memory_layer):

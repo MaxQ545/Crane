@@ -62,6 +62,7 @@ def build_dataset(generator, mode=None):
 
 def train_one_epoch(model, train_set, optimizer, loss_fn, mini_batch_size, micro_batch_size):
     model.train()
+    model._grad_logged_this_epoch = False
     train_loss = 0.0
     device = next(model.parameters()).device
     preds_all = []
@@ -99,6 +100,19 @@ def train_one_epoch(model, train_set, optimizer, loss_fn, mini_batch_size, micro
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 10.)
             mini_batch_loss += loss.item()
+
+            if not hasattr(model, '_grad_logged_this_epoch') or not model._grad_logged_this_epoch:
+                model._grad_logged_this_epoch = True
+                decoder_grad = model.decoder[0].weight.grad
+                emb_norms = []
+                for k in range(len(model.embedding_nets)):
+                    sg = model.embedding_nets[k][0][0].weight.grad
+                    emb_norms.append(f"{sg.norm().item():.4f}" if sg is not None else "None")
+                logger.info(
+                    f"[GradDiag] decoder.weight grad: "
+                    f"{decoder_grad.data.tolist() if decoder_grad is not None else 'None'}, "
+                    f"emb_net src.L0 grad norms per layer: [{', '.join(emb_norms)}]"
+                )
 
             preds_sample.append(preds)
             targets_sample.append(mini_query_y)

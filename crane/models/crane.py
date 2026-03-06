@@ -17,7 +17,7 @@ class Crane(nn.Module):
         super(Crane, self).__init__()
         self.memory_layer = memory_layer
         self.carry_threshold = carry_threshold
-        self.activated_memory_dim = None
+        self.activated_memory_dim = 0
 
         self.embedding_nets = nn.ModuleList()
         for _ in range(memory_layer):
@@ -87,31 +87,63 @@ class Crane(nn.Module):
         input_y = input_y.view(B, 1, 1, 1).expand(B, self.memory_layer, 1, 1)
         base_all = torch.einsum('blr,blc->blrc', source_emb, dest_emb)
         size_all = input_y
-        dtype = self.memory_matrix[0].dtype
+        dtype = self.memory_matrix.dtype
         base_all = base_all.to(dtype)
-
-        L = self.memory_layer
 
         # Process data in mini-batches
         for i in range(0, B, mini_batch_size):
             base_mini_batch = base_all[i: i + mini_batch_size]
             size_mini_batch = size_all[i: i + mini_batch_size]
+            
+            base_0 = base_mini_batch[:, 0]  # [b, R, C]
+            size_0 = size_mini_batch[:, 0]  # [b, 1, 1]
+            memory_0 = self.memory_matrix[0] # [R, C]
+            
+            nz_mask = base_0 > 1e-9
+            safe_base_0 = torch.where(nz_mask, base_0, torch.ones_like(base_0))
+            
+            inf_tensor = torch.tensor(float('inf'), device=base_0.device, dtype=dtype)
+            ratio = torch.where(nz_mask, memory_0.unsqueeze(0) / safe_base_0, inf_tensor)
+            
+            min_ratio = ratio.view(ratio.shape[0], -1).min(dim=-1)[0].view(-1, 1, 1)
+            
+            target_memory = (min_ratio + size_0) * base_0
+            increment_0 = torch.relu(target_memory - memory_0.unsqueeze(0))
+            increment_0 = torch.where(nz_mask, increment_0, torch.zeros_like(increment_0))
+            
+            self.memory_matrix[0].add_(increment_0.sum(dim=0))
+            
             base_per_layer = base_mini_batch.sum(dim=0)  # [L, R, C]
-            base_sum_per_layer = (base_mini_batch * size_mini_batch).sum(dim=0)
-            self.memory_matrix[0].add_(base_sum_per_layer[0])
-            for j in range(L - 1):  # excluding the top layer
+            
+            for j in range(L - 1):
                 nz = base_per_layer[j] != 0
+                if not nz.any():
+                    continue
+                    
                 need_carry = self.memory_matrix[j][nz] / (self.carry_threshold * base_per_layer[j][nz])
 
                 if need_carry.min() >= 1:
                     carry_number = need_carry.min()
                     self.memory_matrix[j].sub_(self.carry_threshold * carry_number * base_per_layer[j])
-                    self.memory_matrix[j + 1].add_(base_per_layer[j + 1] * carry_number)
-                    self.activated_memory_dim = max(self.activated_memory_dim, j + 1)
+                    
+                    base_j1 = base_per_layer[j + 1]
+                    memory_j1 = self.memory_matrix[j + 1]
+                    nz_mask_j1 = base_j1 > 1e-9
+                    
+                    if nz_mask_j1.any():
+                        safe_base_j1 = torch.where(nz_mask_j1, base_j1, torch.ones_like(base_j1))
+                        ratio_j1 = torch.where(nz_mask_j1, memory_j1 / safe_base_j1, inf_tensor)
+                        min_ratio_j1 = ratio_j1.min()
+                        
+                        target_memory_j1 = (min_ratio_j1 + carry_number) * base_j1
+                        increment_j1 = torch.relu(target_memory_j1 - memory_j1)
+                        increment_j1 = torch.where(nz_mask_j1, increment_j1, torch.zeros_like(increment_j1))
+                        
+                        self.memory_matrix[j + 1].add_(increment_j1)
+                        self.activated_memory_dim = max(self.activated_memory_dim, j + 1)
 
                 if j + 1 > self.activated_memory_dim:
                     break
-                
 
     def query(self, input_x: torch.Tensor) -> torch.Tensor:
         source_emb, dest_emb = self.get_embedding(input_x)   # [B, L, R], [B, L, C]
